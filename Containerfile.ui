@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1
+
+# bomify-ui, the experimental web UI, on bomify's own image, BOMIFY_IMAGE:
+# it judges packages with bomify's plugins, which that image installed and
+# verified into its data directory, /tmp/.bomify, and runs as its user,
+# nobody. It compiles nothing: bomify-ui comes from the "bomify-ui" build
+# context, a directory holding a bomify-ui binary for this image's
+# platform, as bomify's image takes bomify (see Containerfile). `make
+# build-ui-container` builds it from the image `make build-container`
+# tagged; a release builds it from the image it just pushed.
+ARG BOMIFY_IMAGE=ghcr.io/platform-tooling/bomify:latest
+
+FROM ${BOMIFY_IMAGE}
+
+COPY --from=bomify-ui --chmod=755 bomify-ui /usr/local/bin/bomify-ui
+
+# bomify-ui's default --listen. Its download cache defaults to
+# $HOME/.cache/bomify-ui, under bomify's image's HOME, /tmp.
+EXPOSE 8080
+
+ENTRYPOINT ["bomify-ui"]

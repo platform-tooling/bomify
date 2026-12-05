@@ -34,8 +34,8 @@ CONTAINER_REF ?= $(CONTAINER_REGISTRY)/$(CONTAINER_REPO):$(CONTAINER_TAG)
 # (see container-prebuilt).
 CONTAINER_PLATFORM ?= linux/amd64
 
-# CONTAINER_BOMIFY_DIR holds the bomify binary the image takes (see
-# container-bomify).
+# CONTAINER_BOMIFY_DIR holds the bomify binary the image takes, and the
+# bomify-ui binary the web UI's image takes (see container-bomify).
 CONTAINER_BOMIFY_DIR ?= $(DIST_DIR)/container
 
 # A release image installs the plugins its release published, from
@@ -51,11 +51,17 @@ CONTAINER_PLUGIN_SIGNER ?= https://github.com/platform-tooling/bomify/.github/wo
 # image CONTAINER_REF names.
 RENOVATE_CONTAINER_REF ?= $(CONTAINER_REGISTRY)/$(CONTAINER_REPO)/renovate:$(CONTAINER_TAG)
 
-# CONTAINER_PUSH_LATEST=true makes push-container and push-renovate-container
-# also tag and push their image as "latest", as a release does.
+# The web UI's image (see Containerfile.ui), built from the bomify image
+# CONTAINER_REF names.
+UI_CONTAINER_REF ?= $(CONTAINER_REGISTRY)/$(CONTAINER_REPO)/ui:$(CONTAINER_TAG)
+
+# CONTAINER_PUSH_LATEST=true makes push-container, push-renovate-container,
+# and push-ui-container also tag and push their image as "latest", as a
+# release does.
 CONTAINER_PUSH_LATEST ?=
 CONTAINER_LATEST_REF ?= $(CONTAINER_REGISTRY)/$(CONTAINER_REPO):latest
 RENOVATE_CONTAINER_LATEST_REF ?= $(CONTAINER_REGISTRY)/$(CONTAINER_REPO)/renovate:latest
+UI_CONTAINER_LATEST_REF ?= $(CONTAINER_REGISTRY)/$(CONTAINER_REPO)/ui:latest
 
 ################################################################################
 #
@@ -74,7 +80,7 @@ RELEASE_PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/a
 #
 ################################################################################
 
-.PHONY: build build-container container-prebuilt container-bomify container-plugins push-container build-renovate-container push-renovate-container plugins go-plugins rust-plugins dist prebuilt-plugins prebuilt-go-plugins prebuilt-rust-plugins plugin-packages push-plugin-packages docs sqlc sqlc-check diagrams docs-site-sync docs-site docs-site-serve install install-bin install-plugins test test-go test-rust fuzz cover-transfer tidy clean
+.PHONY: build build-container container-prebuilt container-bomify container-plugins push-container build-renovate-container push-renovate-container build-ui-container push-ui-container plugins go-plugins rust-plugins dist prebuilt-plugins prebuilt-go-plugins prebuilt-rust-plugins plugin-packages push-plugin-packages docs sqlc sqlc-check diagrams docs-site-sync docs-site docs-site-serve install install-bin install-plugins test test-go test-rust fuzz cover-transfer tidy clean
 
 # build builds bomify and bomify-ui for this machine, statically
 # (CGO_ENABLED=0), as a release does (see dist), so they run anywhere a
@@ -105,13 +111,15 @@ build-container:
 # this checkout: container-bomify and container-plugins.
 container-prebuilt: container-bomify container-plugins
 
-# container-bomify builds bomify for CONTAINER_PLATFORM into
+# container-bomify builds bomify and bomify-ui for CONTAINER_PLATFORM into
 # CONTAINER_BOMIFY_DIR, statically, as build does, but for the image's
-# platform, which this machine's may not be. CI uses build's binary instead,
-# built on a linux/amd64 runner.
+# platform, which this machine's may not be. CI uses build's binaries
+# instead, built on a linux/amd64 runner.
 container-bomify:
 	GOOS=$(word 1,$(subst /, ,$(CONTAINER_PLATFORM))) GOARCH=$(word 2,$(subst /, ,$(CONTAINER_PLATFORM))) CGO_ENABLED=0 \
 		go build -ldflags "$(LDFLAGS)" -o $(CONTAINER_BOMIFY_DIR)/bomify ./cmd/bomify
+	GOOS=$(word 1,$(subst /, ,$(CONTAINER_PLATFORM))) GOARCH=$(word 2,$(subst /, ,$(CONTAINER_PLATFORM))) CGO_ENABLED=0 \
+		go build -ldflags "$(LDFLAGS)" -o $(CONTAINER_BOMIFY_DIR)/bomify-ui ./cmd/bomify-ui
 
 # container-plugins builds every plugin for CONTAINER_PLATFORM into
 # PREBUILT_PLUGINS_DIR, statically, for build-container. The Rust ones need
@@ -140,6 +148,23 @@ push-renovate-container:
 ifeq ($(CONTAINER_PUSH_LATEST),true)
 	$(CONTAINER_TOOL) tag $(RENOVATE_CONTAINER_REF) $(RENOVATE_CONTAINER_LATEST_REF)
 	$(CONTAINER_TOOL) push $(RENOVATE_CONTAINER_LATEST_REF)
+endif
+
+# build-ui-container builds the web UI's image from CONTAINER_REF, local or
+# in a registry, and the bomify-ui in CONTAINER_BOMIFY_DIR: run
+# container-bomify and build-container first for one of this checkout.
+build-ui-container:
+	$(CONTAINER_TOOL) build -f Containerfile.ui \
+		--platform $(CONTAINER_PLATFORM) \
+		--build-context bomify-ui=$(CONTAINER_BOMIFY_DIR) \
+		--build-arg BOMIFY_IMAGE=$(CONTAINER_REF) \
+		-t $(UI_CONTAINER_REF) .
+
+push-ui-container:
+	$(CONTAINER_TOOL) push $(UI_CONTAINER_REF)
+ifeq ($(CONTAINER_PUSH_LATEST),true)
+	$(CONTAINER_TOOL) tag $(UI_CONTAINER_REF) $(UI_CONTAINER_LATEST_REF)
+	$(CONTAINER_TOOL) push $(UI_CONTAINER_LATEST_REF)
 endif
 
 # A plugin's language is named by the manifest in its directory, and each

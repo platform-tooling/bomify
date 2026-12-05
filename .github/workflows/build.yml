@@ -46,14 +46,16 @@ jobs:
       - name: Fuzz
         run: make fuzz FUZZTIME=30s
 
-      # The bomify this job built and tested, static (make build), for
-      # build-container's image: this runner is linux/amd64, the image's
-      # platform.
+      # The bomify and bomify-ui this job built and tested, static (make
+      # build), for build-container's images: this runner is linux/amd64,
+      # the images' platform.
       - name: Upload bomify
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bomify-linux-amd64
-          path: bin/bomify
+          path: |
+            bin/bomify
+            bin/bomify-ui
           if-no-files-found: error
 
   # The plugins written in Rust: formatting, lints, and tests (see the
@@ -113,6 +115,10 @@ jobs:
       # From the image the step above built.
       - name: Build Renovate container
         run: make build-renovate-container
+
+      # From the bomify image, and the bomify-ui build built.
+      - name: Build web UI container
+        run: make build-ui-container
 
 # Releasing happens in release.yml, once this workflow passes on a release
 # branch.
