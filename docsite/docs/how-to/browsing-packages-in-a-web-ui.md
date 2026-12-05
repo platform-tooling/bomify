@@ -68,17 +68,97 @@ searches at once, and several servers can share one index, for
 availability. It crawls again every `--crawl-interval` (30 minutes by
 default), reading only what's new.
 
-The bomify container image doesn't include it, but its plugins are
-what it needs to judge packages, so it runs in that image with the
-Linux binary mounted in:
+### Run it in a container
+
+`ghcr.io/platform-tooling/bomify/ui:<version>` runs `bomify-ui` on
+[bomify's image](../getting-started/installation.md#container-image),
+with every first-party plugin installed in its data directory,
+`/tmp/.bomify`. It listens on 8080.
+
+It judges packages by your data directory's rules and reads registries
+with its credentials, so mount its `conf/`, `keys/`, and `vex/` into
+the image's, read-only. Don't mount the whole directory, which would
+hide the plugins. Credentials need to be in `conf/auth.json` itself:
+the image has no credential helpers. Run it as your own user, so it can
+read them.
+
+With [Docker Compose](https://docs.docker.com/compose/), beside
+PostgreSQL, put the database's password in `pg-password`, in a
+`pgpass` for `bomify-ui`, and the notification token (see below) in
+`hook-token`:
 
 ```sh
-docker run --rm -p 8080:8080 \
-  -v "$(pwd)/bomify-ui-<version>-linux-amd64:/usr/local/bin/bomify-ui:ro" \
-  -e PGPASSWORD --entrypoint bomify-ui ghcr.io/platform-tooling/bomify:<version> \
-  --registry registry.example.com/team \
-  --database-url postgres://bomify@db.example.com/bomify
+head -c 24 /dev/urandom | base64 > pg-password
+printf 'postgres:5432:bomify:bomify:%s\n' "$(cat pg-password)" > pgpass
+head -c 24 /dev/urandom | base64 > hook-token
 ```
+
+Then, in `compose.yaml`:
+
+```yaml
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: bomify
+      POSTGRES_DB: bomify
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg-password
+    secrets:
+      - pg-password
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD
+        - pg_isready
+        - --username=bomify
+        - --dbname=bomify
+      interval: 2s
+      retries: 30
+
+  bomify-ui:
+    image: ghcr.io/platform-tooling/bomify/ui:<version>
+    # Your uid:gid (id -u, id -g), to read your data directory.
+    user: "1000:1000"
+    command:
+      - --registry
+      - registry.example.com/team
+      - --hook-token-file
+      - /run/secrets/hook-token
+    environment:
+      PGHOST: postgres
+      PGUSER: bomify
+      PGDATABASE: bomify
+      PGSSLMODE: disable
+      PGPASSFILE: /run/secrets/pgpass
+    secrets:
+      - pgpass
+      - hook-token
+    ports:
+      - "8080:8080"
+    volumes:
+      - ~/.bomify/conf:/tmp/.bomify/conf:ro
+      - ~/.bomify/keys:/tmp/.bomify/keys:ro
+      - ~/.bomify/vex:/tmp/.bomify/vex:ro
+    depends_on:
+      postgres:
+        # bomify-ui exits if it can't reach the database when it starts.
+        condition: service_healthy
+    restart: unless-stopped
+
+secrets:
+  pg-password:
+    file: ./pg-password
+  pgpass:
+    file: ./pgpass
+  hook-token:
+    file: ./hook-token
+
+volumes:
+  postgres:
+```
+
+`docker compose up` serves it at <http://localhost:8080>.
 
 ### See pushes as they happen
 

@@ -84,7 +84,7 @@ The [Renovate integration](https://platform-tooling.github.io/bomify/how-to/upda
 (`renovate/bomify.json` and the `bomify/renovate` image) is
 experimental: it may change in any release. So is
 [`bomify-ui`](docs/reference/bomify-ui.md), a web UI for browsing
-packages, released as a binary of its own.
+packages, released as a binary and an image (`bomify/ui`) of its own.
 
 ## Build
 

@@ -231,18 +231,20 @@ jobs:
             echo "sigstore=$digest"
           } >> "$GITHUB_OUTPUT"
 
-      # The image takes the bomify this release published (make dist's
-      # static linux/amd64 build), checked against its checksums.txt, into
-      # CONTAINER_BOMIFY_DIR, where make build-container takes it from.
+      # The images take the bomify and bomify-ui this release published
+      # (make dist's static linux/amd64 builds), checked against its
+      # checksums.txt, into CONTAINER_BOMIFY_DIR, where make build-container
+      # and build-ui-container take them from.
       - name: Fetch the release's bomify
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release download "v$VERSION" -p "bomify-$VERSION-linux-amd64" -p checksums.txt -D "$RUNNER_TEMP/release"
+          gh release download "v$VERSION" -p "bomify-$VERSION-linux-amd64" -p "bomify-ui-$VERSION-linux-amd64" -p checksums.txt -D "$RUNNER_TEMP/release"
           (cd "$RUNNER_TEMP/release" && sha256sum --check --ignore-missing checksums.txt)
           mkdir -p dist/container
           mv "$RUNNER_TEMP/release/bomify-$VERSION-linux-amd64" dist/container/bomify
+          mv "$RUNNER_TEMP/release/bomify-ui-$VERSION-linux-amd64" dist/container/bomify-ui
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -268,3 +270,11 @@ jobs:
 
       - name: Push Renovate container
         run: make push-renovate-container CONTAINER_REPO="${{ steps.repo.outputs.repo }}" CONTAINER_TAG="$VERSION" CONTAINER_PUSH_LATEST=true
+
+      # The experimental web UI, from the image just pushed, so it holds the
+      # same plugins.
+      - name: Build web UI container
+        run: make build-ui-container CONTAINER_REPO="${{ steps.repo.outputs.repo }}" CONTAINER_TAG="$VERSION"
+
+      - name: Push web UI container
+        run: make push-ui-container CONTAINER_REPO="${{ steps.repo.outputs.repo }}" CONTAINER_TAG="$VERSION" CONTAINER_PUSH_LATEST=true

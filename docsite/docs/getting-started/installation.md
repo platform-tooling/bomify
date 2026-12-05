@@ -57,6 +57,10 @@ Mounting your own data directory, as above, replaces the preinstalled
 plugins. Install Linux builds into it from inside the container (`...
 plugin install oci`).
 
+`ghcr.io/platform-tooling/bomify/ui`, tagged the same way, is that image
+with the [experimental web UI](../how-to/browsing-packages-in-a-web-ui.md#run-it-in-a-container),
+`bomify-ui`, as its entrypoint.
+
 ## Build from source
 
 Requires [Go](https://go.dev) (version in `go.mod`):
