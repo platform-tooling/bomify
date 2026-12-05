@@ -80,7 +80,7 @@ RELEASE_PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/a
 #
 ################################################################################
 
-.PHONY: build build-container container-prebuilt container-bomify container-plugins push-container build-renovate-container push-renovate-container build-ui-container push-ui-container plugins go-plugins rust-plugins dist prebuilt-plugins prebuilt-go-plugins prebuilt-rust-plugins plugin-packages push-plugin-packages docs sqlc sqlc-check diagrams docs-site-sync docs-site docs-site-serve install install-bin install-plugins test test-go test-rust fuzz cover-transfer tidy clean
+.PHONY: build build-container container-prebuilt container-bomify container-plugins push-container build-renovate-container push-renovate-container build-ui-container push-ui-container plugins go-plugins rust-plugins dist prebuilt-plugins prebuilt-go-plugins prebuilt-rust-plugins plugin-packages push-plugin-packages docs sqlc sqlc-check ui-chart-lint diagrams docs-site-sync docs-site docs-site-serve install install-bin install-plugins test test-go test-rust fuzz cover-transfer tidy clean
 
 # build builds bomify and bomify-ui for this machine, statically
 # (CGO_ENABLED=0), as a release does (see dist), so they run anywhere a
@@ -279,6 +279,16 @@ sqlc:
 
 sqlc-check:
 	cd internal/web/index && $(SQLC) diff
+
+# ui-chart-lint lints the web UI's Helm chart (deploy/ui/helm/bomify-ui),
+# and renders it with each of its databases, the chart's own and an
+# external one. Needs helm.
+UI_CHART := deploy/ui/helm/bomify-ui
+
+ui-chart-lint:
+	helm lint --strict $(UI_CHART) --set 'registries[0]=registry.example.com/team'
+	helm template bomify-ui $(UI_CHART) --set 'registries[0]=registry.example.com/team' --set hooks.enabled=true --set ingress.enabled=true > /dev/null
+	helm template bomify-ui $(UI_CHART) --set 'registries[0]=registry.example.com/team' --set postgresql.enabled=false --set database.host=db.example.com --set database.existingSecret=bomify-ui-db > /dev/null
 
 # diagrams renders every docs/diagrams/*.mmd source to an .svg file
 # alongside it. See hack/diagrams.sh.

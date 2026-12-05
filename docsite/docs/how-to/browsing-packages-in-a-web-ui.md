@@ -82,83 +82,74 @@ hide the plugins. Credentials need to be in `conf/auth.json` itself:
 the image has no credential helpers. Run it as your own user, so it can
 read them.
 
-With [Docker Compose](https://docs.docker.com/compose/), beside
-PostgreSQL, put the database's password in `pg-password`, in a
-`pgpass` for `bomify-ui`, and the notification token (see below) in
-`hook-token`:
+[`deploy/ui`](https://github.com/platform-tooling/bomify/tree/main/deploy/ui)
+holds a Docker Compose file and a Helm chart running it, each beside
+PostgreSQL.
+
+#### With Docker Compose
+
+[`deploy/ui/compose.yaml`](https://github.com/platform-tooling/bomify/blob/main/deploy/ui/compose.yaml)
+runs it and PostgreSQL, from a checkout. `generate-secrets.sh` makes
+their secrets beside it: the database's password, and the notification
+token (see below).
 
 ```sh
-head -c 24 /dev/urandom | base64 > pg-password
-printf 'postgres:5432:bomify:bomify:%s\n' "$(cat pg-password)" > pgpass
-head -c 24 /dev/urandom | base64 > hook-token
+cd deploy/ui
+./generate-secrets.sh
+BOMIFY_UI_REGISTRY=registry.example.com/team BOMIFY_UI_VERSION=<version> docker compose up -d
 ```
 
-Then, in `compose.yaml`:
+It serves at <http://localhost:8080>. It runs as uid:gid `1000:1000`,
+which must be able to read your data directory; `BOMIFY_UI_USER` sets
+another, and the file's header lists its other settings.
+
+#### On Kubernetes
+
+[`deploy/ui/helm/bomify-ui`](https://github.com/platform-tooling/bomify/tree/main/deploy/ui/helm/bomify-ui)
+is a Helm chart for it. Its
+[`values.yaml`](https://github.com/platform-tooling/bomify/blob/main/deploy/ui/helm/bomify-ui/values.yaml)
+documents every setting. By default it runs a PostgreSQL of its own,
+one instance, for trying it out; for production, point `database` at
+yours instead, with `postgresql.enabled: false`.
+
+Make a Secret of each of your data directory's `conf/`, `keys/`, and
+`vex/` you use:
+
+```sh
+kubectl create namespace bomify-ui
+kubectl -n bomify-ui create secret generic bomify-ui-conf --from-file="$HOME/.bomify/conf"
+kubectl -n bomify-ui create secret generic bomify-ui-keys --from-file="$HOME/.bomify/keys"
+```
+
+Then install it, from a checkout, with your values:
 
 ```yaml
-services:
-  postgres:
-    image: postgres:17
-    environment:
-      POSTGRES_USER: bomify
-      POSTGRES_DB: bomify
-      POSTGRES_PASSWORD_FILE: /run/secrets/pg-password
-    secrets:
-      - pg-password
-    volumes:
-      - postgres:/var/lib/postgresql/data
-    healthcheck:
-      test:
-        - CMD
-        - pg_isready
-        - --username=bomify
-        - --dbname=bomify
-      interval: 2s
-      retries: 30
-
-  bomify-ui:
-    image: ghcr.io/platform-tooling/bomify/ui:<version>
-    # Your uid:gid (id -u, id -g), to read your data directory.
-    user: "1000:1000"
-    command:
-      - --registry
-      - registry.example.com/team
-      - --hook-token-file
-      - /run/secrets/hook-token
-    environment:
-      PGHOST: postgres
-      PGUSER: bomify
-      PGDATABASE: bomify
-      PGSSLMODE: disable
-      PGPASSFILE: /run/secrets/pgpass
-    secrets:
-      - pgpass
-      - hook-token
-    ports:
-      - "8080:8080"
-    volumes:
-      - ~/.bomify/conf:/tmp/.bomify/conf:ro
-      - ~/.bomify/keys:/tmp/.bomify/keys:ro
-      - ~/.bomify/vex:/tmp/.bomify/vex:ro
-    depends_on:
-      postgres:
-        # bomify-ui exits if it can't reach the database when it starts.
-        condition: service_healthy
-    restart: unless-stopped
-
-secrets:
-  pg-password:
-    file: ./pg-password
-  pgpass:
-    file: ./pgpass
-  hook-token:
-    file: ./hook-token
-
-volumes:
-  postgres:
+image:
+  tag: <version>
+registries:
+  - registry.example.com/team
+dataDir:
+  conf:
+    secretName: bomify-ui-conf
+  keys:
+    secretName: bomify-ui-keys
+hooks:
+  enabled: true
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: bomify-ui.example.com
+      paths:
+        - path: /
+          pathType: Prefix
 ```
 
-`docker compose up` serves it at <http://localhost:8080>.
+```sh
+helm install bomify-ui deploy/ui/helm/bomify-ui -n bomify-ui -f values.yaml
+```
+
+Its notes say how to read the notification token it generates.
 
 ### See pushes as they happen
 

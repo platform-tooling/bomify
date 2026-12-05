@@ -1,0 +1,162 @@
+# bomify-ui is experimental: its flags, pages, behavior, and this chart
+# may change in any release, without a major version.
+
+# Override the chart's name, or its resources' whole name
+# (<release>-bomify-ui).
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/platform-tooling/bomify/ui
+  # Default: the chart's appVersion. Pin a release's version.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Several replicas share one index, in the database.
+replicaCount: 1
+
+# What bomify-ui serves (--registry): each a registry, or a repository
+# path in one, holding every repository under it. A CNCF Distribution
+# registry, whose catalog API it crawls. Required.
+registries: []
+#  - registry.example.com/team
+
+# How often it crawls the registries again (--crawl-interval).
+crawlInterval: 30m
+
+# How long a package's page uses a repository's tags (--tag-ttl).
+tagTTL: 1m
+
+# Debug logging (--verbose).
+verbose: false
+
+# More bomify-ui flags.
+extraArgs: []
+
+# The download cache (--cache-dir), an emptyDir per pod.
+cache:
+  # Most it keeps (--cache-size).
+  size: 20GiB
+  # The emptyDir's limit: a little above size, since a download is
+  # written before older ones are removed.
+  sizeLimit: 24Gi
+
+# The data directory's rules and credentials, each a Secret mounted into
+# the image's data directory, /tmp/.bomify, read-only, in place of its
+# directory there. Make each from yours, for example:
+#
+#   kubectl create secret generic bomify-ui-conf --from-file="$HOME/.bomify/conf"
+#
+# conf holds auth.json (registry credentials, which must be in it: the
+# image has no credential helpers), trust.json, and scan.json. Without a
+# Secret, the image's own are used: no credentials, and no rules but the
+# trust rule for bomify's plugins.
+dataDir:
+  conf:
+    secretName: ""
+  keys:
+    secretName: ""
+  vex:
+    secretName: ""
+
+# The registry's notifications, at /hooks/distribution (--hook-token-file),
+# which index a pushed repository at once. The registry sends the token as
+# "Authorization: Bearer <token>".
+hooks:
+  enabled: false
+  # A Secret holding the token, at secretKey. Without one, the chart
+  # generates a token into a Secret of its own, kept across upgrades: read
+  # it with kubectl get secret <release>-bomify-ui-hooks.
+  existingSecret: ""
+  secretKey: token
+
+# The PostgreSQL the index is kept in, when postgresql.enabled is false:
+# 14 or later, with a user who can create a schema (bomify_ui) in the
+# database.
+database:
+  host: ""
+  port: 5432
+  name: bomify
+  user: bomify
+  # libpq's sslmode: disable, require, verify-ca, or verify-full.
+  sslMode: require
+  # A Secret holding the user's password, at passwordKey.
+  existingSecret: ""
+  passwordKey: password
+
+# A PostgreSQL of the chart's own: one instance of the official image,
+# for trying bomify-ui out. Its password is generated, and kept across
+# upgrades. For production, use a managed or replicated PostgreSQL as
+# database instead.
+postgresql:
+  enabled: true
+  image:
+    repository: postgres
+    tag: "17"
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 8Gi
+    # Default: the cluster's default StorageClass.
+    storageClass: ""
+  resources: {}
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: bomify-ui.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: bomify-ui-tls
+  #    hosts:
+  #      - bomify-ui.example.com
+
+resources: {}
+
+# The image runs as nobody, whose HOME, /tmp, holds the data directory.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  fsGroup: 65534
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# More environment, volumes, and mounts for bomify-ui's container, such
+# as a private registry's CA:
+#
+#   extraEnv:
+#     - name: SSL_CERT_FILE
+#       value: /etc/bomify-ui/ca/ca.crt
+#   extraVolumes:
+#     - name: registry-ca
+#       secret:
+#         secretName: registry-ca
+#   extraVolumeMounts:
+#     - name: registry-ca
+#       mountPath: /etc/bomify-ui/ca
+#       readOnly: true
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []

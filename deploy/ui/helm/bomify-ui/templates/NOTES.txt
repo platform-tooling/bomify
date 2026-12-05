@@ -1,0 +1,29 @@
+bomify-ui is experimental: its flags, pages, behavior, and this chart may
+change in any release, without a major version.
+
+It serves {{ join ", " .Values.registries }}, and crawls {{ if eq (len .Values.registries) 1 }}it{{ else }}them{{ end }} into its index as it starts.
+{{- if .Values.ingress.enabled }}
+
+Open:
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- else }}
+
+To open it here:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward service/{{ include "bomify-ui.fullname" . }} 8080:{{ .Values.service.port }}
+
+then http://localhost:8080.
+{{- end }}
+{{- if and .Values.hooks.enabled (not .Values.hooks.existingSecret) }}
+
+The registry's notifications go to /hooks/distribution, with the token:
+
+  kubectl --namespace {{ .Release.Namespace }} get secret {{ include "bomify-ui.hooks.secretName" . }} -o jsonpath='{.data.{{ .Values.hooks.secretKey }}}' | base64 -d
+{{- end }}
+{{- if not .Values.dataDir.conf.secretName }}
+
+dataDir.conf.secretName isn't set: it reads registries without credentials,
+and judges packages by no rules of yours.
+{{- end }}

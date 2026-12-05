@@ -32,6 +32,10 @@ jobs:
       - name: Check generated SQL code
         run: make sqlc-check
 
+      # The runner has helm.
+      - name: Lint the web UI's Helm chart
+        run: make ui-chart-lint
+
       - name: Test
         run: make test-go
 
