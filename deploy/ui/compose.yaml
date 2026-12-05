@@ -1,0 +1,82 @@
+# bomify-ui, the experimental web UI, beside the PostgreSQL it keeps its
+# index in. Run generate-secrets.sh first, then:
+#
+#   BOMIFY_UI_REGISTRY=registry.example.com/team docker compose up -d
+#
+# and open http://localhost:8080. It judges packages by your data
+# directory's rules, with its registry credentials (its conf/auth.json,
+# which must hold them itself: the image has no credential helpers). See
+# docsite/docs/how-to/browsing-packages-in-a-web-ui.md.
+#
+# Environment:
+#   BOMIFY_UI_REGISTRY  the registry, or a repository path in one, to
+#                       serve (required)
+#   BOMIFY_UI_VERSION   the image's tag (default: latest)
+#   BOMIFY_UI_USER      the uid:gid to run as, which must be able to read
+#                       the data directory (default: 1000:1000)
+#   BOMIFY_UI_PORT      the host port to serve on (default: 8080)
+#   BOMIFY_DATA_DIR     the data directory (default: ~/.bomify)
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: bomify
+      POSTGRES_DB: bomify
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg-password
+    secrets:
+      - pg-password
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD
+        - pg_isready
+        - --username=bomify
+        - --dbname=bomify
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  bomify-ui:
+    image: ghcr.io/platform-tooling/bomify/ui:${BOMIFY_UI_VERSION:-latest}
+    user: ${BOMIFY_UI_USER:-1000:1000}
+    command:
+      - --registry
+      - ${BOMIFY_UI_REGISTRY:?set BOMIFY_UI_REGISTRY to the registry to serve}
+      # The registry's notifications, if it sends them: see the how-to.
+      - --hook-token-file
+      - /run/secrets/hook-token
+    environment:
+      PGHOST: postgres
+      PGUSER: bomify
+      PGDATABASE: bomify
+      PGSSLMODE: disable
+      PGPASSFILE: /run/secrets/pgpass
+    secrets:
+      - pgpass
+      - hook-token
+    ports:
+      - ${BOMIFY_UI_PORT:-8080}:8080
+    # Only the rules and credentials, read-only: the whole data directory
+    # would hide the image's plugins.
+    volumes:
+      - ${BOMIFY_DATA_DIR:-~/.bomify}/conf:/tmp/.bomify/conf:ro
+      - ${BOMIFY_DATA_DIR:-~/.bomify}/keys:/tmp/.bomify/keys:ro
+      - ${BOMIFY_DATA_DIR:-~/.bomify}/vex:/tmp/.bomify/vex:ro
+    depends_on:
+      postgres:
+        # bomify-ui exits if it can't reach the database when it starts.
+        condition: service_healthy
+    restart: unless-stopped
+
+secrets:
+  pg-password:
+    file: ./pg-password
+  pgpass:
+    file: ./pgpass
+  hook-token:
+    file: ./hook-token
+
+volumes:
+  postgres:

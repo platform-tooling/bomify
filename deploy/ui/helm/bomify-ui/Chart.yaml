@@ -1,0 +1,19 @@
+apiVersion: v2
+name: bomify-ui
+description: >-
+  bomify-ui, bomify's experimental web UI for searching and browsing the
+  bomify packages in a Distribution registry, with the PostgreSQL it keeps
+  its index in.
+type: application
+# The chart's own version; bump it with any change to the chart.
+version: 0.1.0
+# The image tag the chart deploys by default (image.tag overrides it).
+appVersion: latest
+home: https://platform-tooling.github.io/bomify/how-to/browsing-packages-in-a-web-ui/
+icon: https://platform-tooling.github.io/bomify/assets/logo-mark.svg
+sources:
+  - https://github.com/platform-tooling/bomify
+keywords:
+  - bomify
+  - sbom
+  - oci

@@ -1,0 +1,164 @@
+{{- if not .Values.registries }}
+{{- fail "registries: name at least one registry, or repository path in one, for bomify-ui to serve" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "bomify-ui.fullname" . }}
+  labels:
+    {{- include "bomify-ui.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "bomify-ui.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "bomify-ui.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      # bomify-ui exits if it can't reach the database when it starts.
+      initContainers:
+        - name: wait-for-database
+          image: {{ include "bomify-ui.postgresql.image" . }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - until pg_isready --host="$PGHOST" --port="$PGPORT" --timeout=2; do sleep 2; done
+          env:
+            - name: PGHOST
+              value: {{ include "bomify-ui.database.host" . | quote }}
+            - name: PGPORT
+              value: {{ include "bomify-ui.database.port" . | quote }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+      containers:
+        - name: bomify-ui
+          image: {{ include "bomify-ui.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --listen=:8080
+            - --cache-dir=/var/cache/bomify-ui
+            - --cache-size={{ .Values.cache.size }}
+            - --crawl-interval={{ .Values.crawlInterval }}
+            - --tag-ttl={{ .Values.tagTTL }}
+            {{- range .Values.registries }}
+            - --registry={{ . }}
+            {{- end }}
+            {{- if .Values.hooks.enabled }}
+            - --hook-token-file=/run/secrets/bomify-ui/hooks/{{ .Values.hooks.secretKey }}
+            {{- end }}
+            {{- if .Values.verbose }}
+            - --verbose
+            {{- end }}
+            {{- with .Values.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            - name: PGHOST
+              value: {{ include "bomify-ui.database.host" . | quote }}
+            - name: PGPORT
+              value: {{ include "bomify-ui.database.port" . | quote }}
+            - name: PGDATABASE
+              value: {{ .Values.database.name | quote }}
+            - name: PGUSER
+              value: {{ .Values.database.user | quote }}
+            - name: PGSSLMODE
+              value: {{ include "bomify-ui.database.sslMode" . | quote }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "bomify-ui.database.secretName" . }}
+                  key: {{ include "bomify-ui.database.secretKey" . }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: cache
+              mountPath: /var/cache/bomify-ui
+            {{- range $dir := list "conf" "keys" "vex" }}
+            {{- if (index $.Values.dataDir $dir).secretName }}
+            - name: data-{{ $dir }}
+              mountPath: /tmp/.bomify/{{ $dir }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- if .Values.hooks.enabled }}
+            - name: hooks
+              mountPath: /run/secrets/bomify-ui/hooks
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: cache
+          emptyDir:
+            sizeLimit: {{ .Values.cache.sizeLimit }}
+        {{- range $dir := list "conf" "keys" "vex" }}
+        {{- with (index $.Values.dataDir $dir).secretName }}
+        - name: data-{{ $dir }}
+          secret:
+            secretName: {{ . }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.hooks.enabled }}
+        - name: hooks
+          secret:
+            secretName: {{ include "bomify-ui.hooks.secretName" . }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

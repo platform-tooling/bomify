@@ -1,0 +1,4 @@
+# generate-secrets.sh's secrets.
+pg-password
+pgpass
+hook-token
